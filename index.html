@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Mini DJ</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 10px; background: #15171a; color: #eee; font: 16px system-ui, sans-serif; }
+  .decks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .decks { grid-template-columns: 1fr; } }
+  .deck { background: #212429; border-radius: 12px; padding: 10px; border-top: 4px solid var(--c); }
+  .video { aspect-ratio: 16 / 9; background: #000; }
+  .video iframe { width: 100%; height: 100%; border: 0; }
+  .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  input[type=text], button, select { font: inherit; min-height: 48px; border-radius: 8px; border: 1px solid #454a52; background: #2c3037; color: #eee; padding: 0 12px; }
+  input[type=text] { flex: 1; min-width: 0; }
+  button { cursor: pointer; }
+  .row > button.grande { flex: 1; font-weight: 700; }
+  button.grande:active { background: var(--c, #888); }
+  input[type=range] { flex: 1; height: 48px; accent-color: var(--c, #ddd); }
+  .info { font-variant-numeric: tabular-nums; color: #aaa; min-height: 1.4em; margin-top: 8px; }
+  .mezcla { background: #212429; border-radius: 12px; padding: 10px; margin-top: 10px; }
+  #cross { width: 100%; }
+</style>
+</head>
+<body>
+<div class="decks"></div>
+
+<div class="mezcla">
+  <input type="range" id="cross" min="0" max="100" value="50" aria-label="Crossfader">
+  <div class="row">
+    <button class="grande" data-fade="0">◀ Pasar a A</button>
+    <button class="grande" data-fade="100">Pasar a B ▶</button>
+  </div>
+</div>
+
+<script>
+const decks = [];
+const cross = document.getElementById('cross');
+const contenedor = document.querySelector('.decks');
+
+function idDeVideo(texto) {
+  const t = texto.trim();
+  const m = t.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);
+  return m ? m[1] : (/^[\w-]{11}$/.test(t) ? t : null);
+}
+
+const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+['A', 'B'].forEach((nombre, i) => {
+  const el = document.createElement('section');
+  el.className = 'deck';
+  el.style.setProperty('--c', i ? '#ff4d5e' : '#3aa8ff');
+  el.innerHTML = `
+    <div class="video"><div id="yt${nombre}"></div></div>
+    <div class="row">
+      <input type="text" placeholder="Deck ${nombre}: pega el enlace de YouTube">
+      <button class="cargar">Cargar</button>
+    </div>
+    <div class="info">Sin video</div>
+    <div class="row">
+      <button class="grande play">▶ / ❚❚</button>
+      <button class="grande cue">CUE</button>
+      <button class="marcar">Marcar</button>
+    </div>
+    <div class="row">Vol <input type="range" class="vol" min="0" max="100" value="100"></div>
+    <div class="row">Velocidad
+      <select class="vel">
+        <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+      </select>
+    </div>`;
+  contenedor.appendChild(el);
+
+  const q = s => el.querySelector(s);
+  const d = { el, player: null, listo: false, cue: 0, info: q('.info'), vol: q('.vol'), vel: q('.vel') };
+  decks.push(d);
+
+  q('.cargar').onclick = () => {
+    const id = idDeVideo(q('input[type=text]').value);
+    if (!id) { d.info.textContent = 'Ese enlace no es de un video de YouTube'; return; }
+    if (!d.listo) { d.info.textContent = 'El reproductor aún no está listo. Revisa la conexión o los Shields de Brave.'; return; }
+    d.cue = 0;
+    d.error = '';
+    d.player.cueVideoById(id);
+  };
+  q('.play').onclick = () => {
+    if (!d.listo) return;
+    d.player.getPlayerState() === 1 ? d.player.pauseVideo() : d.player.playVideo();
+  };
+  q('.marcar').onclick = () => { if (d.listo) d.cue = d.player.getCurrentTime() || 0; };
+  q('.cue').onclick = () => {
+    if (!d.listo) return;
+    d.player.pauseVideo();
+    d.player.seekTo(d.cue, true);
+  };
+  d.vol.oninput = mezclar;
+  d.vel.onchange = () => d.listo && d.player.setPlaybackRate(Number(d.vel.value));
+});
+
+// En el centro suenan los dos al máximo; hacia un lado se apaga el otro.
+function mezclar() {
+  const x = cross.value / 100;
+  const ganancia = [Math.min(1, 2 * (1 - x)), Math.min(1, 2 * x)];
+  decks.forEach((d, i) => d.listo && d.player.setVolume(Math.round(d.vol.value * ganancia[i])));
+}
+cross.oninput = () => { clearInterval(fundido); mezclar(); };
+
+let fundido;
+document.querySelectorAll('[data-fade]').forEach(b => b.onclick = () => {
+  clearInterval(fundido);
+  const meta = Number(b.dataset.fade);
+  const destino = decks[meta ? 1 : 0];
+  if (destino.listo) destino.player.playVideo();
+  const paso = (meta - cross.value) / 50;   // 50 pasos de 100 ms = 5 s
+  let n = 0;
+  fundido = setInterval(() => {
+    cross.value = ++n < 50 ? Number(cross.value) + paso : meta;
+    mezclar();
+    if (n >= 50) clearInterval(fundido);
+  }, 100);
+});
+
+window.onYouTubeIframeAPIReady = () => {
+  decks.forEach((d, i) => {
+    d.player = new YT.Player('yt' + 'AB'[i], {
+      width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0 },
+      events: {
+        onReady: () => { d.listo = true; mezclar(); },
+        onStateChange: () => { mezclar(); d.player.setPlaybackRate(Number(d.vel.value)); },
+        onError: e => { d.error = [101, 150].includes(e.data) ? 'El dueño no permite reproducir este video fuera de YouTube' : 'No se pudo reproducir (error ' + e.data + ')'; }
+      }
+    });
+  });
+};
+
+setInterval(() => decks.forEach(d => {
+  if (!d.listo) return;
+  if (d.error) { d.info.textContent = d.error; return; }
+  const total = d.player.getDuration();
+  if (!total) return;
+  d.info.textContent = tiempo(d.player.getCurrentTime()) + ' / ' + tiempo(total) +
+    ' · cue ' + tiempo(d.cue) + ' · ' + d.player.getVideoData().title;
+}), 250);
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
