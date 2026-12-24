@@ -84,6 +84,10 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
       <button class="grande sig">Siguiente ⏭</button>
       <button class="grande azar">🔀 Mezclar lista</button>
     </div>
+    <div class="row">
+      <button class="grande abrir">📄 Cargar archivo</button>
+      <input type="file" class="archivo" accept=".txt,text/plain" hidden>
+    </div>
     <ol></ol>`;
   contenedor.appendChild(el);
 
@@ -152,14 +156,24 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     }
     guardar(); pintar();
   };
-  q('.anadir').onclick = () => {
-    const id = leerEnlace();
-    if (!id) return;
-    lista.push({ id, titulo: '' });
+  // Admite varios enlaces pegados de una vez.
+  q('.abrir').onclick = () => q('.archivo').click();
+  q('.archivo').onchange = async e => {
+    const archivo = e.target.files[0];
+    if (!archivo) return;
+    anadir(await archivo.text());
+    e.target.value = '';
+  };
+  q('.anadir').onclick = () => anadir(q('input[type=text]').value);
+  const anadir = texto => {
+    let ids = [...texto.matchAll(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/g)].map(m => m[1]);
+    if (!ids.length && /^[\w-]{11}$/.test(texto.trim())) ids = [texto.trim()];
+    if (!ids.length) { d.info.textContent = 'No he encontrado enlaces de YouTube'; return; }
+    ids.forEach(id => lista.push({ id, titulo: '' }));
     guardar(); pintar();
     q('input[type=text]').value = '';
-    fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://youtu.be/' + id))
-      .then(r => r.json()).then(j => d.ponerTitulo(id, j.title)).catch(() => {});
+    ids.forEach(id => fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://youtu.be/' + id))
+      .then(r => r.json()).then(j => d.ponerTitulo(id, j.title)).catch(() => {}));
   };
   pintar();
   q('.play').onclick = () => {
