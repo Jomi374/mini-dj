@@ -93,6 +93,7 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     if (!d.listo) { d.info.textContent = 'El reproductor aún no está listo. Revisa la conexión o los Shields de Brave.'; return; }
     d.cue = 0;
     d.error = '';
+    d.pendiente = null;
     d.player.cueVideoById(id);
   };
   q('.cargar').onclick = () => { const id = leerEnlace(); if (id) cargar(id); };
@@ -106,7 +107,7 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     const li = document.createElement('li'), fila = document.createElement('div');
     const poner = document.createElement('button'), quitar = document.createElement('button');
     poner.textContent = tema.titulo || 'Tema ' + tema.id;
-    poner.onclick = () => cargar(tema.id);
+    poner.onclick = () => { cargar(tema.id); d.pendiente = tema; };
     quitar.textContent = '✕';
     quitar.setAttribute('aria-label', 'Quitar de la lista');
     quitar.onclick = () => { lista.splice(n, 1); guardar(); pintar(); };
@@ -114,6 +115,14 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     li.append(fila);
     return li;
   }));
+  // El tema elegido en la lista se borra de ella cuando empieza a sonar.
+  d.alSonar = () => {
+    const n = lista.indexOf(d.pendiente);
+    d.pendiente = null;
+    if (n < 0) return;
+    lista.splice(n, 1);
+    guardar(); pintar();
+  };
   d.ponerTitulo = (id, titulo) => {
     const sin = lista.filter(t => t.id === id && !t.titulo);
     if (!titulo || !sin.length) return;
@@ -174,7 +183,7 @@ window.onYouTubeIframeAPIReady = () => {
       playerVars: { playsinline: 1, rel: 0 },
       events: {
         onReady: () => { d.listo = true; mezclar(); },
-        onStateChange: () => { mezclar(); d.player.setPlaybackRate(Number(d.vel.value)); },
+        onStateChange: e => { if (e.data === 1) d.alSonar(); mezclar(); d.player.setPlaybackRate(Number(d.vel.value)); },
         onError: e => { d.error = [101, 150].includes(e.data) ? 'El dueño no permite reproducir este video fuera de YouTube' : 'No se pudo reproducir (error ' + e.data + ')'; }
       }
     });
