@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Mini DJ</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#15171a">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; padding: 10px; background: #15171a; color: #eee; font: 16px system-ui, sans-serif; }
@@ -77,6 +80,10 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
         <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
       </select>
     </div>
+    <div class="row">
+      <button class="grande sig">Siguiente ⏭</button>
+      <button class="grande azar">🔀 Mezclar lista</button>
+    </div>
     <ol></ol>`;
   contenedor.appendChild(el);
 
@@ -127,6 +134,22 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     const sin = lista.filter(t => t.id === id && !t.titulo);
     if (!titulo || !sin.length) return;
     sin.forEach(t => t.titulo = titulo);
+    guardar(); pintar();
+  };
+  // Siguiente: pone a sonar el primero de la lista (onStateChange lo borra).
+  q('.sig').onclick = () => {
+    const tema = lista[0];
+    if (!tema || !d.listo) return;
+    d.cue = 0;
+    d.error = '';
+    d.pendiente = tema;
+    d.player.loadVideoById(tema.id);
+  };
+  q('.azar').onclick = () => {
+    for (let n = lista.length - 1; n > 0; n--) {
+      const m = Math.floor(Math.random() * (n + 1));
+      [lista[n], lista[m]] = [lista[m], lista[n]];
+    }
     guardar(); pintar();
   };
   q('.anadir').onclick = () => {
