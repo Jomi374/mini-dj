@@ -23,6 +23,10 @@
   .info { font-variant-numeric: tabular-nums; color: #aaa; min-height: 1.4em; margin-top: 8px; }
   .mezcla { background: #212429; border-radius: 12px; padding: 10px; margin-top: 10px; }
   #cross { width: 100%; }
+  ol { padding-left: 24px; margin: 10px 0 0; }
+  li { margin-top: 6px; }
+  li div { display: flex; gap: 6px; }
+  li button:first-child { flex: 1; min-width: 0; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -58,6 +62,7 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
     <div class="row">
       <input type="text" placeholder="Deck ${nombre}: pega el enlace de YouTube">
       <button class="cargar">Cargar</button>
+      <button class="anadir">+ Lista</button>
     </div>
     <div class="info">Sin video</div>
     <div class="row">
@@ -71,21 +76,60 @@ const tiempo = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padSta
         <option value="0.75">0.75×</option><option value="1" selected>1×</option>
         <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
       </select>
-    </div>`;
+    </div>
+    <ol></ol>`;
   contenedor.appendChild(el);
 
   const q = s => el.querySelector(s);
   const d = { el, player: null, listo: false, cue: 0, info: q('.info'), vol: q('.vol'), vel: q('.vel') };
   decks.push(d);
 
-  q('.cargar').onclick = () => {
+  const leerEnlace = () => {
     const id = idDeVideo(q('input[type=text]').value);
-    if (!id) { d.info.textContent = 'Ese enlace no es de un video de YouTube'; return; }
+    if (!id) d.info.textContent = 'Ese enlace no es de un video de YouTube';
+    return id;
+  };
+  const cargar = id => {
     if (!d.listo) { d.info.textContent = 'El reproductor aún no está listo. Revisa la conexión o los Shields de Brave.'; return; }
     d.cue = 0;
     d.error = '';
     d.player.cueVideoById(id);
   };
+  q('.cargar').onclick = () => { const id = leerEnlace(); if (id) cargar(id); };
+
+  // La lista de cada deck se guarda en este navegador.
+  const clave = 'minidj-lista-' + nombre;
+  let lista = [];
+  try { lista = JSON.parse(localStorage.getItem(clave)) || []; } catch {}
+  const guardar = () => { try { localStorage.setItem(clave, JSON.stringify(lista)); } catch {} };
+  const pintar = () => q('ol').replaceChildren(...lista.map((tema, n) => {
+    const li = document.createElement('li'), fila = document.createElement('div');
+    const poner = document.createElement('button'), quitar = document.createElement('button');
+    poner.textContent = tema.titulo || 'Tema ' + tema.id;
+    poner.onclick = () => cargar(tema.id);
+    quitar.textContent = '✕';
+    quitar.setAttribute('aria-label', 'Quitar de la lista');
+    quitar.onclick = () => { lista.splice(n, 1); guardar(); pintar(); };
+    fila.append(poner, quitar);
+    li.append(fila);
+    return li;
+  }));
+  d.ponerTitulo = (id, titulo) => {
+    const sin = lista.filter(t => t.id === id && !t.titulo);
+    if (!titulo || !sin.length) return;
+    sin.forEach(t => t.titulo = titulo);
+    guardar(); pintar();
+  };
+  q('.anadir').onclick = () => {
+    const id = leerEnlace();
+    if (!id) return;
+    lista.push({ id, titulo: '' });
+    guardar(); pintar();
+    q('input[type=text]').value = '';
+    fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://youtu.be/' + id))
+      .then(r => r.json()).then(j => d.ponerTitulo(id, j.title)).catch(() => {});
+  };
+  pintar();
   q('.play').onclick = () => {
     if (!d.listo) return;
     d.player.getPlayerState() === 1 ? d.player.pauseVideo() : d.player.playVideo();
@@ -140,6 +184,8 @@ window.onYouTubeIframeAPIReady = () => {
 setInterval(() => decks.forEach(d => {
   if (!d.listo) return;
   if (d.error) { d.info.textContent = d.error; return; }
+  const datos = d.player.getVideoData();
+  if (datos) d.ponerTitulo(datos.video_id, datos.title);
   const total = d.player.getDuration();
   if (!total) return;
   d.info.textContent = tiempo(d.player.getCurrentTime()) + ' / ' + tiempo(total) +
